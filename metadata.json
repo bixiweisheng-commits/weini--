@@ -1,0 +1,7 @@
+{
+  "name": "Cinemimic - AI Shot Reference Studio",
+  "description": "A high-end professional tool for filmmakers to analyze reference videos shot-by-shot, generate exact mimicking prompts, and synthesize consistent concept art using Gemini AI.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
