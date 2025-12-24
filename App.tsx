@@ -28,20 +28,38 @@ const App: React.FC = () => {
     setShowKeyModal(false);
   };
 
-  const handleBatchDownload = () => {
+  // 批量保存 AI 复刻画面
+  const handleBatchDownloadMimic = () => {
     if (!project) return;
     const assets = project.shots.filter(s => s.generatedImageBase64);
     if (assets.length === 0) {
-        alert("没有可导出的已生成画面");
+        alert("没有可导出的已生成复刻画面");
         return;
     }
     
-    // 简单触发多图下载
     assets.forEach((shot, index) => {
         setTimeout(() => {
             const link = document.createElement('a');
             link.href = shot.generatedImageBase64!;
-            link.download = `Shot_${index + 1}_${shot.timestamp.toFixed(2)}s.png`;
+            link.download = `Mimic_Shot_${index + 1}_${shot.timestamp.toFixed(2)}s.png`;
+            link.click();
+        }, index * 200);
+    });
+  };
+
+  // 批量保存原始拆解参考帧
+  const handleBatchDownloadRef = () => {
+    if (!project) return;
+    if (project.shots.length === 0) {
+        alert("没有可导出的拆解镜头");
+        return;
+    }
+    
+    project.shots.forEach((shot, index) => {
+        setTimeout(() => {
+            const link = document.createElement('a');
+            link.href = shot.frameBase64;
+            link.download = `Ref_Shot_${index + 1}_${shot.timestamp.toFixed(2)}s.jpg`;
             link.click();
         }, index * 200);
     });
@@ -142,7 +160,7 @@ const App: React.FC = () => {
         compareCtx?.drawImage(video, 0, 0, 32, 32);
         const pixelData = compareCtx?.getImageData(0, 0, 32, 32).data || new Uint8ClampedArray();
         video.removeEventListener('seeked', onSeek);
-        resolve({ base64: canvas.toDataURL('image/jpeg', 0.7), pixelData });
+        resolve({ base64: canvas.toDataURL('image/jpeg', 0.85), pixelData });
       };
       video.addEventListener('seeked', onSeek);
       video.currentTime = time;
@@ -284,7 +302,8 @@ const App: React.FC = () => {
           </button>
           {project && (
             <div className="flex items-center gap-2">
-               <button onClick={handleBatchDownload} className="px-4 py-2 bg-white/5 border border-white/10 text-gray-400 text-[10px] font-bold rounded-lg uppercase hover:bg-white/10 transition-all">批量保存资产</button>
+               <button onClick={handleBatchDownloadRef} className="px-4 py-2 bg-white/5 border border-white/10 text-gray-400 text-[10px] font-bold rounded-lg uppercase hover:bg-white/10 transition-all">批量保存参考帧</button>
+               <button onClick={handleBatchDownloadMimic} className="px-4 py-2 bg-white/5 border border-white/10 text-gray-400 text-[10px] font-bold rounded-lg uppercase hover:bg-white/10 transition-all">批量保存复刻图</button>
                <button onClick={() => window.print()} className="px-4 py-2 bg-blue-600/20 border border-blue-600/30 text-blue-400 text-[10px] font-bold rounded-lg uppercase hover:bg-blue-600/30 transition-all">导出故事板 PDF</button>
             </div>
           )}
