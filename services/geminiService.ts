@@ -13,24 +13,29 @@ export const analyzeShot = async (frameBase64: string): Promise<{
   camera_en: string; 
   style: string;
   style_category: string;
+  dialogue: string;
 }> => {
   const apiKey = getActiveKey();
   if (!apiKey) throw new Error("API Key is not configured.");
 
   const ai = new GoogleGenAI({ apiKey });
-  const prompt = `你是一位顶级影视视觉分析专家。请深度分析此参考画面，并严格区分中英文：
+  const prompt = `你是一位顶级影视视觉分析专家。请深度分析此参考画面，并严格按照以下规则生成提示词（参考可灵01图生视频模版）：
 
-  1. 【文生图提示词 (T2I)】：详细描述画面中的主体、环境、构图、灯光、色彩平衡、材质、景深。
-  2. 【相机运镜提示词 (Camera Prompt)】：描述画面的相机位移（如推、拉、摇、移）、镜头焦段动态、焦点偏移。
-  3. 【风格类别 (Style Category)】：判定画面的艺术风格。必须是以下之一：'Photorealistic', 'Anime/Cartoon', '3D Render', 'Oil Painting', 'Digital Art', 'Cinematic Photography', 'Sketch'.
+  1. 【文生图提示词 (T2I)】：详细描述画面中的主体、环境、构图、灯光、色彩。
+  2. 【图生视频运动提示词 (Motion Prompt)】：参考可灵(Kling)模版，必须采用格式：[主体动态描述] + [人物台词表现/口型] + [镜头运镜] + [环境动态]。
+     - 如果有台词，必须描述人物说话时的神态和动作。
+     - 示例：“人物面带忧伤，口型自然说出台词，眼神略微低垂，镜头缓慢向面部推近，背景火光跳动”。
+  3. 【台词/字幕 (Dialogue)】：准确提取画面中的台词或推测人物正在说的内容。
+  4. 【风格类别 (Style Category)】：判定画面的艺术风格类型。
 
   返回格式必须为JSON，包含以下键：
   - t2i_zh: 中文文生图提示词
   - t2i_en: 英文文生图提示词
-  - camera_zh: 中文相机运镜提示词
-  - camera_en: 英文相机运镜提示词
+  - camera_zh: 中文运镜与运动提示词（含台词表现）
+  - camera_en: 英文运镜与运动提示词（Performance & Motion Prompt）
   - style: 核心视觉风格基因
-  - style_category: 风格类别`;
+  - style_category: 风格类别
+  - dialogue: 画面对应的台词或字幕内容`;
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
@@ -50,9 +55,10 @@ export const analyzeShot = async (frameBase64: string): Promise<{
           camera_zh: { type: Type.STRING },
           camera_en: { type: Type.STRING },
           style: { type: Type.STRING },
-          style_category: { type: Type.STRING }
+          style_category: { type: Type.STRING },
+          dialogue: { type: Type.STRING }
         },
-        required: ["t2i_zh", "t2i_en", "camera_zh", "camera_en", "style", "style_category"]
+        required: ["t2i_zh", "t2i_en", "camera_zh", "camera_en", "style", "style_category", "dialogue"]
       }
     }
   });
@@ -66,7 +72,6 @@ export const generateMimicImage = async (promptEn: string, styleGuide: string, s
 
   const ai = new GoogleGenAI({ apiKey });
   
-  // 强化一致性指令
   const fullPrompt = `MASTERPIECE CINEMATIC MIMICRY. 
 STRICT STYLE CATEGORY: ${styleCategory}. 
 GLOBAL STYLE DNA: ${styleGuide}. 
@@ -75,7 +80,7 @@ MANDATORY: Exact color matching, consistent lighting direction, identical compos
 Ensure the output is indistinguishable in style and mood from the cinematic reference.`;
   
   const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash-image', // 使用 Nano Banana 实现高度统一
+    model: 'gemini-2.5-flash-image', 
     contents: {
       parts: [{ text: fullPrompt }]
     },

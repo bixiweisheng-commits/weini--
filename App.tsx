@@ -11,7 +11,7 @@ const App: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
   
-  // API Key 状态管理
+  // API Key 状态 management
   const [userApiKey, setUserApiKey] = useState<string>(localStorage.getItem('gemini_api_key') || '');
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [tempKey, setTempKey] = useState(userApiKey);
@@ -26,6 +26,25 @@ const App: React.FC = () => {
     localStorage.setItem('gemini_api_key', tempKey);
     setUserApiKey(tempKey);
     setShowKeyModal(false);
+  };
+
+  const handleBatchDownload = () => {
+    if (!project) return;
+    const assets = project.shots.filter(s => s.generatedImageBase64);
+    if (assets.length === 0) {
+        alert("没有可导出的已生成画面");
+        return;
+    }
+    
+    // 简单触发多图下载
+    assets.forEach((shot, index) => {
+        setTimeout(() => {
+            const link = document.createElement('a');
+            link.href = shot.generatedImageBase64!;
+            link.download = `Shot_${index + 1}_${shot.timestamp.toFixed(2)}s.png`;
+            link.click();
+        }, index * 200);
+    });
   };
 
   // 辅助：获取像素数据用于去重比对
@@ -73,7 +92,7 @@ const App: React.FC = () => {
       for (const current of shotWithPixels) {
         let isDup = false;
         for (const kept of uniqueList) {
-          if (calculateSimilarity(current.pixels, kept.pixels) < 0.12) { // 阈值 12%
+          if (calculateSimilarity(current.pixels, kept.pixels) < 0.12) {
             isDup = true;
             break;
           }
@@ -135,19 +154,18 @@ const App: React.FC = () => {
     setIsProcessing(true);
     setProgress(1);
     const duration = videoRef.current.duration;
-    const sampleInterval = 0.5; 
+    const sampleInterval = 1.0; 
     const capturedShots: Shot[] = [];
     let lastPixelData: Uint8ClampedArray | null = null;
 
     for (let t = 0; t < duration; t += sampleInterval) {
       const {base64, pixelData} = await captureFrameAt(t);
       setProgress(Math.floor((t / duration) * 100));
-      if (!lastPixelData || calculateSimilarity(pixelData, lastPixelData) > 0.20) {
+      if (!lastPixelData || calculateSimilarity(pixelData, lastPixelData) > 0.18) {
         capturedShots.push({ id: `shot-${Date.now()}-${t}`, timestamp: t, frameBase64: base64, status: 'pending' });
         lastPixelData = pixelData;
       }
     }
-    // 自动拆解后同样进行时间轴排序
     setProject({ ...project, shots: [...project.shots, ...capturedShots].sort((a,b) => a.timestamp - b.timestamp) });
     setIsProcessing(false);
     setProgress(0);
@@ -163,7 +181,6 @@ const App: React.FC = () => {
       frameBase64: base64,
       status: 'pending'
     };
-    // 手动添加后必须重新按时间排序，确保不会一直排在最后
     setProject({
       ...project,
       shots: [...project.shots, newShot].sort((a, b) => a.timestamp - b.timestamp)
@@ -187,6 +204,7 @@ const App: React.FC = () => {
           cameraPromptZh: data.camera_zh, 
           cameraPromptEn: data.camera_en, 
           styleCategory: data.style_category, 
+          dialogue: data.dialogue,
           status: 'completed' 
         } : s) 
       }) : null);
@@ -224,6 +242,21 @@ const App: React.FC = () => {
     }
   };
 
+  const updateShotField = (id: string, field: 'zh' | 'en' | 'dialogue', val: string) => {
+    if (!project) return;
+    setProject({
+      ...project,
+      shots: project.shots.map(s => {
+        if (s.id === id) {
+          if (field === 'zh') return { ...s, t2iPromptZh: val };
+          if (field === 'en') return { ...s, t2iPromptEn: val };
+          if (field === 'dialogue') return { ...s, dialogue: val };
+        }
+        return s;
+      })
+    });
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#050505] text-[#d1d1d1]">
       <header className="h-16 border-b border-white/5 bg-black/60 backdrop-blur-xl flex items-center justify-between px-8 sticky top-0 z-[100] no-print">
@@ -250,10 +283,13 @@ const App: React.FC = () => {
             {userApiKey ? 'API Key 管理' : '配置 API Key'}
           </button>
           {project && (
-            <button onClick={() => window.print()} className="px-4 py-2 bg-blue-600/20 border border-blue-600/30 text-blue-400 text-[10px] font-bold rounded-lg uppercase hover:bg-blue-600/30 transition-all">导出故事板</button>
+            <div className="flex items-center gap-2">
+               <button onClick={handleBatchDownload} className="px-4 py-2 bg-white/5 border border-white/10 text-gray-400 text-[10px] font-bold rounded-lg uppercase hover:bg-white/10 transition-all">批量保存资产</button>
+               <button onClick={() => window.print()} className="px-4 py-2 bg-blue-600/20 border border-blue-600/30 text-blue-400 text-[10px] font-bold rounded-lg uppercase hover:bg-blue-600/30 transition-all">导出故事板 PDF</button>
+            </div>
           )}
           <button onClick={() => fileInputRef.current?.click()} className="px-5 py-2 bg-white text-black text-[10px] font-black rounded-lg uppercase shadow-xl hover:bg-gray-100 transition-all">
-            导入新视频
+            导入参考视频
           </button>
           <input type="file" ref={fileInputRef} className="hidden" onChange={handleFileUpload} accept="video/*" />
         </div>
@@ -294,7 +330,7 @@ const App: React.FC = () => {
                       <div className="flex justify-between items-center mb-6">
                         <div className="flex items-center gap-4">
                            <div className="w-1.5 h-6 bg-blue-600 rounded-full"></div>
-                           <h2 className="text-sm font-black uppercase tracking-widest text-white/90">Master Monitor</h2>
+                           <h2 className="text-sm font-black uppercase tracking-widest text-white/90">大师级监视器</h2>
                         </div>
                         <div className="flex items-center gap-3">
                           <button 
@@ -305,7 +341,7 @@ const App: React.FC = () => {
                             {isProcessing && <div className="absolute left-4 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"></div>}
                             {isProcessing ? `正在拆解 ${progress}%` : '全自动场景拆解'}
                           </button>
-                          <button onClick={manualCapture} className="bg-white/5 hover:bg-white/10 px-6 py-2.5 rounded-full text-[10px] font-black uppercase text-white border border-white/10 transition-colors">手动截取当前快照</button>
+                          <button onClick={manualCapture} className="bg-white/5 hover:bg-white/10 px-6 py-2.5 rounded-full text-[10px] font-black uppercase text-white border border-white/10 transition-colors">手动截取快照</button>
                         </div>
                       </div>
                       <div className="aspect-video bg-black rounded-3xl overflow-hidden border border-white/5 shadow-inner">
@@ -325,8 +361,8 @@ const App: React.FC = () => {
                       />
                       <div className="space-y-3">
                         <label className="text-[9px] font-black uppercase text-gray-600 tracking-widest px-2">参考脚本 (PDF/Word)</label>
-                        <button onClick={() => docInputRef.current?.click()} className="w-full py-4 bg-white/5 hover:bg-white/10 border border-white/5 rounded-2xl text-[10px] font-black uppercase tracking-widest text-gray-400 transition-all">导入参考文档</button>
-                        <input type="file" ref={docInputRef} className="hidden" accept=".pdf,.doc,.docx" onChange={() => alert('脚本已加载')} />
+                        <button onClick={() => docInputRef.current?.click()} className="w-full py-4 bg-white/5 hover:bg-white/10 border border-white/5 rounded-2xl text-[10px] font-black uppercase tracking-widest text-gray-400 transition-all">导入脚本参考</button>
+                        <input type="file" ref={docInputRef} className="hidden" accept=".pdf,.doc,.docx" onChange={() => alert('脚本已加载，将用于辅助语义复刻')} />
                       </div>
                     </div>
                   </div>
@@ -336,18 +372,18 @@ const App: React.FC = () => {
                   <div className="flex items-center justify-between border-b border-white/5 pb-8">
                     <div className="flex items-baseline gap-4">
                       <h2 className="text-3xl font-black italic tracking-tighter text-white uppercase">Timeline Nodes</h2>
-                      <span className="text-xs font-bold text-gray-500 tracking-widest">{project.shots.length} 关键节点</span>
+                      <span className="text-xs font-bold text-gray-500 tracking-widest">{project.shots.length} 关键分镜</span>
                     </div>
                     <div className="flex gap-4">
-                       <button onClick={cleanupDuplicates} disabled={isProcessing} className="px-6 py-2.5 bg-red-600/10 hover:bg-red-600/20 border border-red-600/30 text-red-400 text-[10px] font-black uppercase rounded-full transition-all">全局智能去重</button>
-                       <button onClick={analyzeAll} disabled={isProcessing} className="px-6 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-black uppercase rounded-full text-blue-400 transition-all">一键分析提示词</button>
-                       <button onClick={mimicAll} disabled={isProcessing} className="px-6 py-2.5 bg-blue-600/10 hover:bg-blue-600/20 border border-blue-600/30 text-[10px] font-black uppercase rounded-full text-blue-400 transition-all shadow-lg">批量复刻生成</button>
+                       <button onClick={cleanupDuplicates} disabled={isProcessing} className="px-6 py-2.5 bg-red-600/10 hover:bg-red-600/20 border border-red-600/30 text-red-400 text-[10px] font-black uppercase rounded-full transition-all">智能去重</button>
+                       <button onClick={analyzeAll} disabled={isProcessing} className="px-6 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-black uppercase rounded-full text-blue-400 transition-all">分析所有分镜</button>
+                       <button onClick={mimicAll} disabled={isProcessing} className="px-6 py-2.5 bg-blue-600/10 hover:bg-blue-600/20 border border-blue-600/30 text-[10px] font-black uppercase rounded-full text-blue-400 transition-all shadow-lg">批量执行复刻</button>
                     </div>
                   </div>
                   
                   <div className="grid grid-cols-1 gap-8">
                     {project.shots.map(shot => (
-                      <ShotCard key={shot.id} shot={shot} onAnalyze={triggerAnalysis} onGenerate={triggerGeneration} onRemove={(id) => setProject({...project, shots: project.shots.filter(s => s.id !== id)})} onUpdatePrompt={(id, f, v) => setProject({...project, shots: project.shots.map(s => s.id === id ? {...s, [f === 'zh' ? 't2iPromptZh' : 't2iPromptEn']: v} : s)})} />
+                      <ShotCard key={shot.id} shot={shot} onAnalyze={triggerAnalysis} onGenerate={triggerGeneration} onRemove={(id) => setProject({...project, shots: project.shots.filter(s => s.id !== id)})} onUpdatePrompt={updateShotField} />
                     ))}
                   </div>
                 </section>
@@ -362,7 +398,7 @@ const App: React.FC = () => {
                 </div>
                 <div className="text-center space-y-6">
                   <h2 className="text-4xl font-black italic uppercase tracking-tighter text-white">Cinemimic Studio</h2>
-                  <p className="text-gray-500 text-sm font-bold uppercase tracking-wider opacity-60">全自动分析提示词 • 高度一致性复刻 • 智能时间轴排序</p>
+                  <p className="text-gray-500 text-sm font-bold uppercase tracking-wider opacity-60">场景识别智能分镜 • 全局风格复刻 • 深度运动提示词集成</p>
                 </div>
                 <button onClick={() => fileInputRef.current?.click()} className="px-14 py-6 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-full uppercase text-xs tracking-[0.4em] shadow-2xl transition-all">导入参考视频 开启大师模式</button>
               </div>
@@ -370,7 +406,7 @@ const App: React.FC = () => {
           </div>
         )}
         {currentView === AppView.CANVAS && project && (
-          <StoryboardCanvas shots={project.shots} connections={project.connections} onAddConnection={(f,t) => setProject({...project, connections: [...project.connections, {fromId:f, toId:t}]})} onClearConnections={() => setProject({...project, connections:[]})} onRedrawShot={triggerGeneration} onUpdatePrompt={(id, f, v) => setProject({...project, shots: project.shots.map(s => s.id === id ? {...s, [f === 'zh' ? 't2iPromptZh' : 't2iPromptEn']: v} : s)})} />
+          <StoryboardCanvas shots={project.shots} connections={project.connections} onAddConnection={(f,t) => setProject({...project, connections: [...project.connections, {fromId:f, toId:t}]})} onClearConnections={() => setProject({...project, connections:[]})} onRedrawShot={triggerGeneration} onUpdatePrompt={(id, f, v) => updateShotField(id, f as any, v)} />
         )}
       </main>
     </div>
